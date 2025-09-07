@@ -1,0 +1,81 @@
+name: ocr-label-aromsa Building and Deployment
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - v*
+
+env:
+  IMAGE_NAME: ocr-label-aromsa
+
+jobs:
+  backend_build_and_deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Build Image
+        run: docker build . --file Dockerfile --tag $IMAGE_NAME --label "runnumber=${GITHUB_RUN_ID}"
+
+      - name: Login Docker Registry
+        # This is where you will update the PAT to GITHUB_TOKEN
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u $ --password-stdin
+
+      - name: Push Image
+        run: |
+          IMAGE_ID=ghcr.io/${{ github.repository_owner }}/$IMAGE_NAME
+          # Change all uppercase to lowercase
+          IMAGE_ID=$(echo $IMAGE_ID | tr '[A-Z]' '[a-z]')
+          # Strip git ref prefix from version
+          VERSION=$(echo "${{ github.ref }}" | sed -e 's,.*/\(.*\),\1,')
+          # Strip "v" prefix from tag name
+          [[ "${{ github.ref }}" == "refs/tags/"* ]] && VERSION=$(echo $VERSION | sed -e 's/^v//')
+          # Use Docker `latest` tag convention
+          [ "$VERSION" == "master" ] && VERSION=latest
+          echo IMAGE_ID=$IMAGE_ID
+          echo VERSION=latest
+          docker tag $IMAGE_NAME $IMAGE_ID:latest
+          docker push $IMAGE_ID:latest
+      - name: Deploy Image
+        uses: appleboy/ssh-action@master
+
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USER }}
+          key: ${{ secrets.KEY }}
+          port: ${{ secrets.PORT }}
+          script: |
+            echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u $ --password-stdin
+            sudo docker pull ghcr.io/mehrfarhadi/ocr-label-aromsa:latest
+            
+            # Stop and remove existing containers first
+            echo "Stopping existing containers..."
+            sudo docker-compose -f /opt/aromsa-ocr/docker-compose.yml down --remove-orphans || true
+            
+            # Clean up any problematic containers
+            echo "Cleaning up containers..."
+            sudo docker container prune -f || true
+            
+            # Start containers with fresh state
+            echo "Starting containers..."
+            sudo docker-compose -f /opt/aromsa-ocr/docker-compose.yml up -d --force-recreate --remove-orphans
+            
+            # Wait for container to be ready
+            echo "Waiting for container to be ready..."
+            sleep 45
+            
+            # Check if container is running
+            echo "Checking container status..."
+            if sudo docker-compose -f /opt/aromsa-ocr/docker-compose.yml ps | grep -q "Up"; then
+              echo "Container is running, proceeding with migrations..."
+            else
+              echo "ERROR: Container failed to start properly"
+              sudo docker-compose -f /opt/aromsa-ocr/docker-compose.yml logs
+              exit 1
+            fi
