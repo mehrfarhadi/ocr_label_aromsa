@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY req_api.txt ./
-RUN pip install --no-cache-dir -r req_api.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 # اگر اسم فایل شما app_updated.py است:
 COPY app.py ./app.py
