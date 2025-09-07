@@ -5,7 +5,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-# System deps: Tesseract OCR + libs needed by OpenCV wheels
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-fas \
     libglib2.0-0 libgl1 ca-certificates && \
@@ -13,14 +12,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy requirements first (better cache)
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY req_api.txt ./
+RUN pip install --no-cache-dir -r req_api.txt
 
-# Copy the app
-COPY app.py ./
-
+# اگر اسم فایل شما app_updated.py است:
+COPY app.py ./app.py
 EXPOSE 8000
+CMD ["gunicorn", "-b", "0.0.0.0:8000", "--workers", "2", "--threads", "4", "app_updated:app"]
 
-# If your file name/module is different, change "app:app" accordingly
-CMD ["gunicorn", "-b", "0.0.0.0:8000", "--workers", "2", "--threads", "4", "app:app"]
+# اگر فایل‌تان app.py است، به جای دو خط بالا از این دو خط استفاده کنید:
+# COPY app.py ./app.py
+# CMD ["gunicorn", "-b", "0.0.0.0:8000", "--workers", "2", "--threads", "4", "app:app"]
